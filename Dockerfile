@@ -11,13 +11,14 @@ COPY src ./src
 # Tests run in dedicated CI/CD stages (GitHub Actions test job and Jenkins Test stage)
 RUN mvn -B -DskipTests package
 
-# Stage 2: Minimal Java 17 runtime image
-FROM eclipse-temurin:17-jre-alpine
+# Stage 2: Minimal multi-arch (linux/amd64 + linux/arm64) Java 17 runtime image
+# Switched from 17-jre-alpine because it lacked a linux/arm64 manifest on Docker Hub.
+FROM eclipse-temurin:17-jre-jammy
 
 WORKDIR /app
 
 # Run as a non-root user for least privilege
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN groupadd -r appgroup && useradd -r -g appgroup appuser
 
 COPY --from=build /app/target/shopcalc.jar /app/shopcalc.jar
 
@@ -27,7 +28,7 @@ ENV REG_NO=SP23-BSE-151
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:8080/health || exit 1
+  CMD curl -sf http://localhost:8080/health || exit 1
 
 USER appuser
 

@@ -92,7 +92,7 @@ ansible-playbook -i inventory.ini playbook.yml
 
 ## Design Highlights (Quick Viva Notes)
 
-- **Multi-stage Dockerfile with `$BUILDPLATFORM`:** Compiles the architecture-independent JAR natively on the build host and copies only `target/shopcalc.jar` into `eclipse-temurin:17-jre-alpine`, keeping image size small and multi-arch builds fast. Runs as non-root `appuser`.
+- **Multi-stage Dockerfile with `$BUILDPLATFORM`:** Compiles the architecture-independent JAR natively on the build host and copies only `target/shopcalc.jar` into `eclipse-temurin:17-jre-jammy` (supports both `linux/amd64` and `linux/arm64`), keeping image size small and multi-arch builds fast. Runs as non-root `appuser`.
 - **Fail-fast CI (`needs: test`):** In GitHub Actions, `build-image` depends on `test`, so broken code never triggers an image build. `push: false` validates both `linux/amd64` and `linux/arm64` with zero stored secrets.
 - **Safe CD (`Jenkinsfile`):** Uses Poll SCM (`H/2 * * * *`), publishes JUnit reports, archives `target/shopcalc.jar`, tags Docker images with `${BUILD_NUMBER}`, pauses for manual approval (10m timeout), deploys, and smoke-tests `/score?x=5` (`53`), `/score?x=10` (`98`), and `/score?x=abc` (`400`).
 - **Idempotent Ansible + `promtool` validation:** `stat` guards prevent re-downloading binaries, `validate:` checks both `alerts.yml` and `prometheus.yml` via `promtool` before overwriting live configs, and handlers restart Prometheus only when a config/rule/unit actually changes.
