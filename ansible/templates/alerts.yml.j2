@@ -1,0 +1,22 @@
+groups:
+  - name: shopcalc_alerts
+    rules:
+      - alert: AppDown
+        expr: up{job="shopcalc"} == 0
+        for: {{ alert_for_duration }}
+        labels:
+          severity: critical
+          service: {{ app_name }}
+        annotations:
+          summary: "ShopCalc application ({{ app_name }}) is down"
+          description: "Prometheus cannot scrape {{ app_name }} at {{ app_target }} for {{ alert_for_duration }}."
+
+      - alert: HighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > {{ high_cpu_threshold }}
+        for: {{ alert_for_duration }}
+        labels:
+          severity: warning
+          service: ec2-host
+        annotations:
+          summary: "High CPU usage above {{ high_cpu_threshold }}%"
+          description: "Host CPU utilization has exceeded {{ high_cpu_threshold }}% for {{ alert_for_duration }}."
