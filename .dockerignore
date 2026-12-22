@@ -1,0 +1,10 @@
+.git
+.github
+ansible
+Jenkinsfile
+README.md
+target
+*.md
+*.retry
+*.pem
+.env

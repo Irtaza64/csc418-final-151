@@ -1,0 +1,19 @@
+# Maven build output
+target/
+
+# IDE and editor files
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Ansible retry / local secrets
+*.retry
+*.pem
+.env
