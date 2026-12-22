@@ -1,0 +1,208 @@
+---
+- name: Install and configure Prometheus and node_exporter monitoring stack
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    # Versions
+    prometheus_version: "2.53.3"
+    node_exporter_version: "1.8.2"
+
+    # Personal parameters for SP23-BSE-151 (N = 151)
+    reg_no: "SP23-BSE-151"
+    app_name: "shopcalc-151"
+    scrape_interval: "15s"
+    app_target: "127.0.0.1:8151"
+    node_exporter_target: "127.0.0.1:9100"
+    high_cpu_threshold: 75
+    alert_for_duration: "1m"
+
+    # Paths
+    prometheus_config_dir: "/etc/prometheus"
+    prometheus_data_dir: "/var/lib/prometheus"
+    download_dir: "/tmp"
+
+  tasks:
+    - name: Create node_exporter system group
+      ansible.builtin.group:
+        name: node_exporter
+        system: true
+        state: present
+
+    - name: Create node_exporter system user
+      ansible.builtin.user:
+        name: node_exporter
+        group: node_exporter
+        shell: /sbin/nologin
+        system: true
+        create_home: false
+        state: present
+
+    - name: Create prometheus system group
+      ansible.builtin.group:
+        name: prometheus
+        system: true
+        state: present
+
+    - name: Create prometheus system user
+      ansible.builtin.user:
+        name: prometheus
+        group: prometheus
+        shell: /sbin/nologin
+        system: true
+        create_home: false
+        state: present
+
+    - name: Create Prometheus directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ prometheus_config_dir }}", mode: "0755" }
+        - { path: "{{ prometheus_config_dir }}/rules", mode: "0755" }
+        - { path: "{{ prometheus_data_dir }}", mode: "0755" }
+
+    - name: Check if node_exporter binary is already installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/node_exporter
+      register: node_exporter_bin
+
+    - name: Download node_exporter archive
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        dest: "{{ download_dir }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        mode: "0644"
+      when: not node_exporter_bin.stat.exists
+
+    - name: Extract node_exporter archive
+      ansible.builtin.unarchive:
+        src: "{{ download_dir }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        dest: "{{ download_dir }}"
+        remote_src: true
+      when: not node_exporter_bin.stat.exists
+
+    - name: Install node_exporter binary
+      ansible.builtin.copy:
+        src: "{{ download_dir }}/node_exporter-{{ node_exporter_version }}.linux-amd64/node_exporter"
+        dest: /usr/local/bin/node_exporter
+        owner: node_exporter
+        group: node_exporter
+        mode: "0755"
+        remote_src: true
+      when: not node_exporter_bin.stat.exists
+      notify: Restart node_exporter
+
+    - name: Check if Prometheus binary is already installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/prometheus
+      register: prometheus_bin
+
+    - name: Download Prometheus archive
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        dest: "{{ download_dir }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        mode: "0644"
+      when: not prometheus_bin.stat.exists
+
+    - name: Extract Prometheus archive
+      ansible.builtin.unarchive:
+        src: "{{ download_dir }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        dest: "{{ download_dir }}"
+        remote_src: true
+      when: not prometheus_bin.stat.exists
+
+    - name: Install Prometheus binaries
+      ansible.builtin.copy:
+        src: "{{ download_dir }}/prometheus-{{ prometheus_version }}.linux-amd64/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        owner: prometheus
+        group: prometheus
+        mode: "0755"
+        remote_src: true
+      loop:
+        - prometheus
+        - promtool
+      when: not prometheus_bin.stat.exists
+      notify: Restart prometheus
+
+    - name: Install Prometheus consoles and console_libraries
+      ansible.builtin.copy:
+        src: "{{ download_dir }}/prometheus-{{ prometheus_version }}.linux-amd64/{{ item }}"
+        dest: "{{ prometheus_config_dir }}/"
+        owner: prometheus
+        group: prometheus
+        mode: preserve
+        remote_src: true
+      loop:
+        - consoles
+        - console_libraries
+      when: not prometheus_bin.stat.exists
+
+    - name: Install node_exporter systemd unit file
+      ansible.builtin.template:
+        src: templates/node_exporter.service.j2
+        dest: /etc/systemd/system/node_exporter.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart node_exporter
+
+    - name: Install Prometheus systemd unit file
+      ansible.builtin.template:
+        src: templates/prometheus.service.j2
+        dest: /etc/systemd/system/prometheus.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart prometheus
+
+    - name: Deploy and validate Prometheus alert rules
+      ansible.builtin.template:
+        src: templates/alerts.yml.j2
+        dest: "{{ prometheus_config_dir }}/rules/alerts.yml"
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+        validate: /usr/local/bin/promtool check rules %s
+      notify: Restart prometheus
+
+    - name: Deploy and validate Prometheus configuration
+      ansible.builtin.template:
+        src: templates/prometheus.yml.j2
+        dest: "{{ prometheus_config_dir }}/prometheus.yml"
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+        validate: /usr/local/bin/promtool check config %s
+      notify: Restart prometheus
+
+    - name: Ensure node_exporter is started and enabled
+      ansible.builtin.systemd:
+        name: node_exporter
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Ensure Prometheus is started and enabled
+      ansible.builtin.systemd:
+        name: prometheus
+        state: started
+        enabled: true
+        daemon_reload: true
+
+  handlers:
+    - name: Restart node_exporter
+      ansible.builtin.systemd:
+        name: node_exporter
+        state: restarted
+        daemon_reload: true
+
+    - name: Restart prometheus
+      ansible.builtin.systemd:
+        name: prometheus
+        state: restarted
+        daemon_reload: true
