@@ -36,8 +36,8 @@ class CalculatorTest {
 
     @Test
     void scoreWithPositiveInput() {
-        // E1 intentional failure: score(5) should be 53, not 999
-        assertEquals(999, calc.score(5));
+        // score(5) = 5 * 9 + 8 = 53
+        assertEquals(53, calc.score(5));
     }
 
     @Test
